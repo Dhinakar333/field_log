@@ -25,14 +25,11 @@ class SyncService {
     _all |= forceAll;
     if (id != null) _manual.add(id);
     _again = true;
-    if (_running != null) return _running!;
-    final completer = Completer<void>();
-    _running = completer.future;
-    unawaited(_drain(completer));
-    return completer.future;
+    // Install the shared future before even an offline pass can finish.
+    return _running ??= Future.microtask(_drain);
   }
 
-  Future<void> _drain(Completer<void> completer) async {
+  Future<void> _drain() async {
     try {
       while (_again && !_disposed) {
         _again = false;
@@ -74,7 +71,6 @@ class SyncService {
       }
     } finally {
       _running = null;
-      completer.complete();
     }
   }
 

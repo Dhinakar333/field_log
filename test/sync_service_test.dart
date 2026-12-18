@@ -11,11 +11,12 @@ import 'memory_store.dart';
 class TestRemote {
   final calls = <String>[];
   bool fail = true;
+  String? rejectedId;
   Completer<void>? gate;
   Future<void> send(Visit visit) async {
     calls.add(visit.id);
     await gate?.future;
-    if (fail) throw Exception('Unavailable');
+    if (fail || visit.id == rejectedId) throw Exception('Unavailable');
   }
 }
 
@@ -114,14 +115,103 @@ void main() {
   });
 
   test('failed upload does not block the next visit', () async {
+    remote
+      ..fail = false
+      ..rejectedId = 'a';
     await repo.save('Next', Outcome.order, '');
     await sync.request();
     expect(remote.calls, store.rows.keys.toList());
-    expect(
-      store.rows.values.every((v) => v.status == SyncStatus.failed),
-      isTrue,
-    );
+    expect(getRow().status, SyncStatus.failed);
+    expect(store.rows.values.last.status, SyncStatus.synced);
   });
+
+  test(
+    'restart after commit but before first trigger uploads the stored UUID',
+    () async {
+      store.rows.clear();
+      await repo.save('Offline', Outcome.closed, '');
+      final id = getRow().id;
+      expect(getRow().status, SyncStatus.pending);
+      expect(remote.calls, isEmpty);
+      await sync.dispose();
+      await repo.close();
+      remote.fail = false;
+      repo = VisitRepository(store, remote.send);
+      sync = SyncService(
+        repo,
+        available: () => true,
+        onStorageError: () => fail('Storage error'),
+      );
+      await sync.request();
+      expect(remote.calls, [id]);
+      expect(getRow().status, SyncStatus.synced);
+    },
+  );
+
+  test(
+    'restart after remote acceptance replays the same ID exactly once',
+    () async {
+      final receipts = <String>{};
+      final requests = <String>[];
+      FakeRemote endpoint() => FakeRemote((id) async {
+        requests.add(id);
+        receipts.add(id);
+      }, latency: Duration.zero);
+      // Stop between the two commits, before marking the visit synced.
+      await repo.mark(getRow().transition(SyncStatus.syncing));
+      await endpoint().send(getRow());
+      expect(getRow().status, SyncStatus.syncing);
+      await sync.dispose();
+      await repo.close();
+      repo = VisitRepository(store, endpoint().send);
+      sync = SyncService(
+        repo,
+        available: () => true,
+        onStorageError: () => fail('Storage error'),
+      );
+      await sync.request();
+      expect(requests, ['a', 'a']);
+      expect(receipts, {'a'});
+      expect(getRow().status, SyncStatus.synced);
+    },
+  );
+
+  test(
+    'a new worker honors a persisted deadline and retries without a trigger',
+    () {
+      fakeAsync((time) {
+        final timed = VisitRepository(
+          store,
+          remote.send,
+          clock: () => start.add(time.elapsed),
+        );
+        SyncService worker() => SyncService(
+          timed,
+          available: () => true,
+          onStorageError: () => fail('Storage error'),
+        );
+        final first = worker();
+        first.request();
+        time.flushMicrotasks();
+        expect(getRow().attempts, 1);
+        first.dispose();
+        time.flushMicrotasks();
+        expect(time.nonPeriodicTimerCount, 0);
+        remote.fail = false;
+        final second = worker();
+        second.request();
+        time.elapse(const Duration(milliseconds: 1999));
+        expect(remote.calls, ['a']);
+        expect(getRow().status, SyncStatus.failed);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(remote.calls, ['a', 'a']);
+        expect(getRow().status, SyncStatus.synced);
+        second.dispose();
+        timed.close();
+        time.flushMicrotasks();
+      });
+    },
+  );
 
   test('scheduled retries wait for due times and cap at one minute', () {
     fakeAsync((time) {
@@ -164,16 +254,6 @@ void main() {
       expect(getRow().status, SyncStatus.failed);
       expect(getRow().error, contains('Timeout'));
     });
-  });
-
-  test('fake endpoint acknowledges repeated keys once', () async {
-    final receipts = <String>{};
-    final fake = FakeRemote((id) async {
-      receipts.add(id);
-    }, latency: Duration.zero);
-    await fake.send(getRow());
-    await fake.send(getRow());
-    expect(receipts, {'a'});
   });
 
   test('local day uses adjacent calendar midnights', () {
