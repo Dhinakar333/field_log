@@ -14,6 +14,34 @@ class _LogVisitScreenState extends State<LogVisitScreen> {
   final form = GlobalKey<FormState>();
   final shop = TextEditingController(), note = TextEditingController();
   Outcome? outcome;
+  bool dirty = false;
+
+  void _checkEdits() {
+    final changed =
+        shop.text.isNotEmpty || note.text.isNotEmpty || outcome != null;
+    if (changed != dirty) setState(() => dirty = changed);
+  }
+
+  Future<void> _confirmDiscard() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Discard this visit?'),
+        content: const Text('Your changes haven’t been saved.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && discard == true) Navigator.pop(context);
+  }
 
   @override
   void dispose() {
@@ -31,12 +59,16 @@ class _LogVisitScreenState extends State<LogVisitScreen> {
       final busy = state == SaveState.saving;
       final theme = Theme.of(context);
       return PopScope(
-        canPop: !busy,
+        canPop: !busy && !dirty,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop && !busy && dirty) _confirmDiscard();
+        },
         child: Scaffold(
           appBar: AppBar(title: const Text('Log a visit')),
           body: SafeArea(
             child: Form(
               key: form,
+              onChanged: _checkEdits,
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 keyboardDismissBehavior:
@@ -51,6 +83,7 @@ class _LogVisitScreenState extends State<LogVisitScreen> {
                       labelText: 'Shop name *',
                       prefixIcon: Icon(Icons.storefront_outlined),
                     ),
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
                     validator: (value) => value == null || value.trim().isEmpty
                         ? 'Enter a shop name'
                         : null,
@@ -59,6 +92,7 @@ class _LogVisitScreenState extends State<LogVisitScreen> {
                   Text('Visit outcome *', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 8),
                   FormField<Outcome>(
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
                     validator: (value) =>
                         value == null ? 'Select a visit outcome' : null,
                     builder: (field) => Column(
