@@ -1,17 +1,60 @@
-# field_log
+# FieldLog
 
-A new Flutter project.
+*Your fieldwork, always saved.*
 
-## Getting Started
+A Flutter app for logging shop visits on unreliable connections. Each visit is stored on the phone before the first upload attempt.
 
-This project is a starting point for a Flutter application.
+[Watch the Android demo](docs/demo.mp4)
 
-A few resources to get you started if this is your first Flutter project:
+## Run
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Use Flutter stable with Dart 3.13.3 or a compatible newer 3.x SDK. Set up an Android device or emulator, or an iOS simulator with Xcode. From the project root with one mobile target available, run
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```sh
+flutter run
+```
+
+Flutter resolves packages automatically. No credentials, API keys or backend are needed. For multiple devices use `flutter run -d <device-id>`. The app targets Android and iOS. The other Flutter scaffolds have no configured storage support.
+
+## Try it
+
+- Tap **Log visit**, enter a shop, choose one of four outcomes and optionally add a note. The form closes after SQLite commits. Today's newest visits appear first, with counts, times and individual sync states. The theme follows the system.
+- Choose **⋮ → Simulate offline**. Save a visit and look for **Pending**. The top indicator still reports device connectivity. Choose **Normal** to resume uploads.
+- To test persistence independently of demo mode, disable mobile data and Wi-Fi, save, force-stop and reopen the app while still offline. Reconnect and watch the pending visit sync.
+- With an empty queue and connectivity, choose **Fail next sync** and save a visit. After about 1.2 seconds it should show **Failed**. Tap **Retry** or **Retry all** to bypass the delay, or wait for automatic recovery. Demo settings reset on process restart.
+
+## Design
+
+```mermaid
+flowchart LR
+  Form[VisitFormCubit] --> Repo[VisitRepository]
+  Repo --> DB[(SQLite)]
+  Repo -->|change notifications| List[VisitsCubit]
+  List -->|startup, resume, network, save, retry| Sync[SyncService]
+  Sync -->|read queue and update status| Repo
+  Repo -->|UUID key| Remote[FakeRemote]
+```
+
+- The two Cubits separate form submission from list and connectivity state. Constructor injection keeps the store, endpoint and clock replaceable. A failed write keeps the draft open. A submission guard handles repeated taps.
+- SQLite is the source of truth. UTC epoch milliseconds are queried between consecutive local midnights. The summary covers today. The sync queue covers every date, so older visits remain eligible.
+- One worker processes outstanding rows sequentially. Concurrent requests trigger another pass. It marks a row syncing, waits up to ten seconds for acknowledgement and records success or persists the error, failure count and next retry time. Other rows can proceed. Interrupted uploads return to pending on startup.
+- Delays grow from 2 to 4, 8, 16, 32 and then 60 seconds. A timer wakes for the earliest due row. Connectivity is a hint. An available interface can still lead to a failed request. Retries run while the app is active and resume on reopening.
+- The fake endpoint remembers accepted UUIDs in memory and acknowledges duplicates. A restart loses that set. Synced records remain on the device, but the fake service offers no remote backup. The single worker assumes one app process and small daily queues.
+
+## Verification
+
+```sh
+dart format .
+flutter analyze
+flutter test
+```
+
+Checked with Flutter 3.47.4 stable and Dart 3.13.3 on macOS. Formatting completed, analysis reported no issues and all 12 tests passed. Tests exercise the production sync service using an in-memory store and controlled time, plus form validation, failed writes, duplicate taps and draft navigation.
+
+Android emulator checks covered the empty state, validation, rapid taps, online and simulated-offline saves, a device-offline restart with a pending SQLite record, automatic recovery on reconnect, and a failed upload followed by automatic retry. Manual retry and overlapping requests were checked in automated tests. iOS was not run.
+
+## Next steps
+
+First, persist idempotency keys transactionally with visits on a real server so a lost acknowledgement followed by a restart cannot duplicate a visit. Then add OS-managed background work with safe coordination between workers. Photo attachments are outside this version.
+
+Codex assisted with planning, implementation, automated tests, emulator checks and documentation.
