@@ -7,37 +7,33 @@ import 'visit_store.dart';
 
 enum DemoMode { normal, offline, failNext }
 
-abstract interface class Remote {
-  Future<void> send(Visit visit);
-}
-
-class FakeRemote implements Remote {
-  FakeRemote({this.latency = const Duration(milliseconds: 1200)});
+class FakeRemote {
+  final Future<void> Function(String) acceptOnce;
+  FakeRemote(
+    this.acceptOnce, {
+    this.latency = const Duration(milliseconds: 1200),
+  });
   final Duration latency;
   DemoMode mode = DemoMode.normal;
   bool? connected;
   bool get available => connected != false && mode != DemoMode.offline;
-  final _accepted = <String>{};
-  int get acceptedCount => _accepted.length;
 
-  @override
   Future<void> send(Visit visit) async {
     await Future<void>.delayed(latency);
     if (!available) throw Exception('Service unreachable');
-    if (_accepted.contains(visit.id)) return;
     if (mode == DemoMode.failNext) {
       mode = DemoMode.normal;
       throw Exception('Temporary service failure');
     }
-    _accepted.add(visit.id);
+    await acceptOnce(visit.id);
   }
 }
 
 class VisitRepository {
-  VisitRepository(this.store, this.remote, {DateTime Function()? clock})
+  VisitRepository(this.store, this.upload, {DateTime Function()? clock})
     : now = clock ?? DateTime.now;
   final VisitStore store;
-  final Remote remote;
+  final Future<void> Function(Visit) upload;
   final DateTime Function() now;
   final _changes = StreamController<void>.broadcast();
   Stream<void> get changes => _changes.stream;
@@ -68,5 +64,4 @@ class VisitRepository {
 
   Future<List<Visit>> today() => store.today(now());
   Future<List<Visit>> queue() => store.outstanding();
-  Future<void> upload(Visit visit) => remote.send(visit);
 }

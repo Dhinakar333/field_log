@@ -8,11 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'memory_store.dart';
 
-class TestRemote implements Remote {
+class TestRemote {
   final calls = <String>[];
   bool fail = true;
   Completer<void>? gate;
-  @override
   Future<void> send(Visit visit) async {
     calls.add(visit.id);
     await gate?.future;
@@ -33,7 +32,7 @@ void main() {
     online = true;
     store = MemoryStore();
     remote = TestRemote();
-    repo = VisitRepository(store, remote, clock: () => start);
+    repo = VisitRepository(store, remote.send, clock: () => start);
     sync = SyncService(
       repo,
       available: () => online,
@@ -128,7 +127,7 @@ void main() {
     fakeAsync((time) {
       final timed = VisitRepository(
         store,
-        remote,
+        remote.send,
         clock: () => start.add(time.elapsed),
       );
       final engine = SyncService(
@@ -168,10 +167,13 @@ void main() {
   });
 
   test('fake endpoint acknowledges repeated keys once', () async {
-    final fake = FakeRemote(latency: Duration.zero);
+    final receipts = <String>{};
+    final fake = FakeRemote((id) async {
+      receipts.add(id);
+    }, latency: Duration.zero);
     await fake.send(getRow());
     await fake.send(getRow());
-    expect(fake.acceptedCount, 1);
+    expect(receipts, {'a'});
   });
 
   test('local day uses adjacent calendar midnights', () {

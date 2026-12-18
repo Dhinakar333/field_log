@@ -13,7 +13,7 @@ void main() {
     tester,
   ) async {
     final store = MemoryStore();
-    final repo = VisitRepository(store, FakeRemote());
+    final repo = VisitRepository(store, (_) async => fail('Unexpected upload'));
     addTearDown(repo.close);
     await tester.pumpWidget(
       MaterialApp(
@@ -55,7 +55,10 @@ void main() {
     'validates required fields and keeps edits after a failed write',
     (tester) async {
       final store = MemoryStore()..failWrites = true;
-      final repo = VisitRepository(store, FakeRemote());
+      final repo = VisitRepository(
+        store,
+        (_) async => fail('Unexpected upload'),
+      );
       addTearDown(repo.close);
       await tester.pumpWidget(
         MaterialApp(
@@ -91,7 +94,7 @@ void main() {
 
   test('rapid taps produce one insert and one sync trigger', () async {
     final store = MemoryStore();
-    final repo = VisitRepository(store, FakeRemote());
+    final repo = VisitRepository(store, (_) async => fail('Unexpected upload'));
     var triggers = 0;
     final form = VisitFormCubit(repo, () => triggers++);
     await Future.wait(

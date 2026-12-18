@@ -15,12 +15,30 @@ class SqliteVisitStore implements VisitStore {
   SqliteVisitStore(this.db);
   final Database db;
 
+  // The demo server commits separately from the client's sync status.
+  static Future<void> _createReceipts(Database db) =>
+      db.execute('CREATE TABLE demo_receipts (id TEXT PRIMARY KEY NOT NULL)');
+
+  Future<void> acceptOnce(String id) async {
+    await db.insert('demo_receipts', {
+      'id': id,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
   static Future<SqliteVisitStore> open() async {
     final file = path.join(await getDatabasesPath(), 'fieldlog.db');
     return SqliteVisitStore(
       await openDatabase(
         file,
-        version: 1,
+        version: 2,
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await _createReceipts(db);
+            await db.execute(
+              "INSERT INTO demo_receipts SELECT id FROM visits WHERE status = 'synced'",
+            );
+          }
+        },
         onCreate: (db, version) async {
           await db.execute('''
       CREATE TABLE visits (
@@ -30,6 +48,7 @@ class SqliteVisitStore implements VisitStore {
         error TEXT, retryAt INTEGER, syncedAt INTEGER
       )''');
           await db.execute('CREATE INDEX by_date ON visits(created DESC)');
+          await _createReceipts(db);
         },
       ),
     );

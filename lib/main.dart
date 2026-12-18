@@ -16,14 +16,14 @@ class FieldLog extends StatefulWidget {
 }
 
 class _FieldLogState extends State<FieldLog> {
-  late Future<VisitStore> store = SqliteVisitStore.open();
+  late Future<SqliteVisitStore> store = SqliteVisitStore.open();
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'FieldLog',
     debugShowCheckedModeBanner: false,
     theme: fieldTheme(Brightness.light),
     darkTheme: fieldTheme(Brightness.dark),
-    home: FutureBuilder<VisitStore>(
+    home: FutureBuilder<SqliteVisitStore>(
       future: store,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -50,9 +50,9 @@ class _FieldLogState extends State<FieldLog> {
         }
         return BlocProvider(
           create: (_) {
-            final remote = FakeRemote();
+            final remote = FakeRemote(snapshot.requireData.acceptOnce);
             return VisitsCubit(
-              VisitRepository(snapshot.requireData, remote),
+              VisitRepository(snapshot.requireData, remote.send),
               remote,
             );
           },
