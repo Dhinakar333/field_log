@@ -50,8 +50,9 @@ class SyncService {
           if (_disposed || !available()) break;
           if (!all &&
               !manual.contains(visit.id) &&
-              (visit.retryAt?.isAfter(repo.now()) ?? false))
+              (visit.retryAt?.isAfter(repo.now()) ?? false)) {
             continue;
+          }
           await _send(visit);
         }
         if (!_disposed && available() && !_again) {
