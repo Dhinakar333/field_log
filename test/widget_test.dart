@@ -9,6 +9,52 @@ import 'package:flutter_test/flutter_test.dart';
 import 'memory_store.dart';
 
 void main() {
+  testWidgets(
+    'required fields still validate after scrolling on a short screen',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 250));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = MemoryStore();
+      final repo = VisitRepository(
+        store,
+        (_) async => fail('Unexpected upload'),
+      );
+      addTearDown(repo.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider(
+            create: (_) => VisitFormCubit(repo, () => fail('Unexpected save')),
+            child: const LogVisitScreen(),
+          ),
+        ),
+      );
+      await tester.fling(
+        find.byType(Scrollable).first,
+        const Offset(0, -800),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save visit'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Enter a shop name'), findsOneWidget);
+      expect(find.text('Select a visit outcome'), findsOneWidget);
+      expect(store.rows, isEmpty);
+    },
+  );
+
+  test('closing the change stream during insert cannot turn a commit into a failure', () async {
+    final store = MemoryStore();
+    final repo = VisitRepository(store, (_) async => fail('Unexpected upload'));
+    final form = VisitFormCubit(repo, () {});
+    final saving = form.submit('Test', Outcome.order, '');
+    await repo.close();
+    await saving;
+    expect(store.rows.length, 1);
+    expect(form.state, SaveState.saved);
+    await form.close();
+  });
+
   testWidgets('back preserves a draft and local success closes the form', (
     tester,
   ) async {

@@ -17,13 +17,15 @@ class SyncService {
   final Duration timeout;
   Timer? _timer;
   Future<void>? _running;
-  bool _again = false, _disposed = false, _all = false, _needsRecovery = true;
-  final _manual = <String>{};
+  bool _again = false, _disposed = false, _needsRecovery = true;
+  final _manual = <String, int>{};
 
-  Future<void> request({bool forceAll = false, String? id}) {
+  Future<void> request({Iterable<Visit> retry = const []}) {
     if (_disposed) return Future.value();
-    _all |= forceAll;
-    if (id != null) _manual.add(id);
+    // Only bypass the deadline for the failure visible when Retry was tapped.
+    for (final visit in retry) {
+      if (visit.status == SyncStatus.failed) _manual[visit.id] = visit.attempts;
+    }
     _again = true;
     // Install the shared future before even an offline pass can finish.
     return _running ??= Future.microtask(_drain);
@@ -38,15 +40,12 @@ class SyncService {
           await repo.recover();
           _needsRecovery = false;
         }
-        final all = _all;
-        final manual = Set.of(_manual);
-        _all = false;
+        final manual = Map.of(_manual);
         _manual.clear();
         if (!available()) continue;
         for (final visit in await repo.queue()) {
           if (_disposed || !available()) break;
-          if (!all &&
-              !manual.contains(visit.id) &&
+          if (manual[visit.id] != visit.attempts &&
               (visit.retryAt?.isAfter(repo.now()) ?? false)) {
             continue;
           }

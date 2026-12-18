@@ -13,12 +13,7 @@ class MemoryStore implements VisitStore {
   @override
   Future<void> update(Visit visit) => insert(visit);
   @override
-  Future<List<Visit>> today(DateTime now) async {
-    final (start, end) = dayBounds(now);
-    return rows.values
-        .where((v) => !v.created.isBefore(start) && v.created.isBefore(end))
-        .toList();
-  }
+  Future<List<Visit>> screenRows(DateTime now) async => rows.values.toList();
 
   @override
   Future<List<Visit>> outstanding() async =>

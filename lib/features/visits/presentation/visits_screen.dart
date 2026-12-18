@@ -77,7 +77,11 @@ class _VisitsScreenState extends State<VisitsScreen> {
             ],
           ),
           actions: [
-            Icon(connected == true ? Icons.wifi : Icons.wifi_off, size: 18),
+            Icon(switch (connected) {
+              true => Icons.wifi,
+              false => Icons.wifi_off,
+              null => Icons.help_outline,
+            }, size: 18),
             const SizedBox(width: 5),
             Text(switch (connected) {
               true => 'Online',
@@ -132,7 +136,7 @@ class _VisitsScreenState extends State<VisitsScreen> {
                     ),
                     Text(
                       MaterialLocalizations.of(context)
-                          .formatFullDate(cubit.repo.now().toLocal()),
+                          .formatFullDate(state.date!),
                       style: TextStyle(color: c.onSurfaceVariant),
                     ),
                     const SizedBox(height: 18),
@@ -174,7 +178,7 @@ class _VisitsScreenState extends State<VisitsScreen> {
                           visit,
                           retry: state.offline
                               ? null
-                              : () => cubit.trigger(id: visit.id),
+                              : () => cubit.trigger(retry: [visit]),
                         ),
                       ),
                   ],
@@ -296,7 +300,8 @@ class _Banner extends StatelessWidget {
           ),
           if (state.storageError || (!state.offline && count > 0))
             TextButton(
-              onPressed: () => context.read<VisitsCubit>().trigger(all: true),
+              onPressed: () =>
+                  context.read<VisitsCubit>().trigger(retry: state.failures),
               child: Text(
                 state.storageError
                     ? 'Retry'

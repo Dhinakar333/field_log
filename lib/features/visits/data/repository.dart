@@ -48,6 +48,11 @@ class VisitRepository {
   Stream<void> get changes => _changes.stream;
   Future<void> close() => _changes.close();
 
+  void _notify() {
+    // A committed write remains successful if the screen was disposed mid-write.
+    if (!_changes.isClosed) _changes.add(null);
+  }
+
   Future<void> save(String shop, Outcome outcome, String note) async {
     await store.insert(
       Visit(
@@ -58,19 +63,32 @@ class VisitRepository {
         created: now().toUtc(),
       ),
     );
-    _changes.add(null);
+    _notify();
   }
 
   Future<void> mark(Visit visit) async {
     await store.update(visit);
-    _changes.add(null);
+    _notify();
   }
 
   Future<void> recover() async {
     await store.recover();
-    _changes.add(null);
+    _notify();
   }
 
-  Future<List<Visit>> today() => store.today(now());
+  Future<({DateTime date, List<Visit> today, List<Visit> queue})>
+  snapshot() async {
+    final date = now().toLocal();
+    final (start, end) = dayBounds(date);
+    final rows = await store.screenRows(date);
+    return (
+      date: date,
+      today: rows
+          .where((v) => !v.created.isBefore(start) && v.created.isBefore(end))
+          .toList(),
+      queue: rows.where((v) => v.status != SyncStatus.synced).toList(),
+    );
+  }
+
   Future<List<Visit>> queue() => store.outstanding();
 }

@@ -69,114 +69,124 @@ class _LogVisitScreenState extends State<LogVisitScreen> {
             child: Form(
               key: form,
               onChanged: _checkEdits,
-              child: ListView(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                children: [
-                  TextFormField(
-                    controller: shop,
-                    enabled: !busy,
-                    textCapitalization: TextCapitalization.words,
-                    textInputAction: TextInputAction.done,
-                    decoration: const InputDecoration(
-                      labelText: 'Shop name *',
-                      prefixIcon: Icon(Icons.storefront_outlined),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      controller: shop,
+                      enabled: !busy,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(
+                        labelText: 'Shop name *',
+                        prefixIcon: Icon(Icons.storefront_outlined),
+                      ),
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                          ? 'Enter a shop name'
+                          : null,
                     ),
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    validator: (value) => value == null || value.trim().isEmpty
-                        ? 'Enter a shop name'
-                        : null,
-                  ),
-                  const SizedBox(height: 24),
-                  Text('Visit outcome *', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  FormField<Outcome>(
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    validator: (value) =>
-                        value == null ? 'Select a visit outcome' : null,
-                    builder: (field) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Card(
-                          clipBehavior: Clip.antiAlias,
-                          child: RadioGroup<Outcome>(
-                            groupValue: field.value,
-                            onChanged: (value) {
-                              outcome = value;
-                              field.didChange(value);
+                    const SizedBox(height: 24),
+                    Text('Visit outcome *', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    FormField<Outcome>(
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      validator: (value) =>
+                          value == null ? 'Select a visit outcome' : null,
+                      builder: (field) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Card(
+                            clipBehavior: Clip.antiAlias,
+                            child: RadioGroup<Outcome>(
+                              groupValue: field.value,
+                              onChanged: (value) {
+                                outcome = value;
+                                field.didChange(value);
+                              },
+                              child: Column(
+                                children: [
+                                  for (final item in Outcome.values)
+                                    RadioListTile<Outcome>(
+                                      value: item,
+                                      enabled: !busy,
+                                      title: Text(item.label),
+                                      selected: field.value == item,
+                                      selectedTileColor: theme
+                                          .colorScheme
+                                          .primaryContainer
+                                          .withValues(alpha: 0.35),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (field.hasError)
+                            Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Text(
+                                field.errorText!,
+                                style: TextStyle(
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    TextFormField(
+                      controller: note,
+                      enabled: !busy,
+                      minLines: 3,
+                      maxLines: 6,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        alignLabelWithHint: true,
+                        labelText: 'Note (optional)',
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    if (state == SaveState.failed)
+                      Text(
+                        'Could not save on this device. Please try again.',
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(56),
+                      ),
+                      onPressed: busy
+                          ? null
+                          : () {
+                              FocusScope.of(context).unfocus();
+                              final invalid = form.currentState!
+                                  .validateGranularly();
+                              if (invalid.isNotEmpty) {
+                                Scrollable.ensureVisible(invalid.first.context);
+                              } else {
+                                context.read<VisitFormCubit>().submit(
+                                  shop.text,
+                                  outcome!,
+                                  note.text,
+                                );
+                              }
                             },
-                            child: Column(
-                              children: [
-                                for (final item in Outcome.values)
-                                  RadioListTile<Outcome>(
-                                    value: item,
-                                    enabled: !busy,
-                                    title: Text(item.label),
-                                    selected: field.value == item,
-                                    selectedTileColor: theme
-                                        .colorScheme
-                                        .primaryContainer
-                                        .withValues(alpha: 0.35),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (field.hasError)
-                          Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: Text(
-                              field.errorText!,
-                              style: TextStyle(color: theme.colorScheme.error),
-                            ),
-                          ),
-                      ],
+                      icon: busy
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.check),
+                      label: Text(busy ? 'Saving…' : 'Save visit'),
                     ),
-                  ),
-                  const SizedBox(height: 24),
-                  TextFormField(
-                    controller: note,
-                    enabled: !busy,
-                    minLines: 3,
-                    maxLines: 6,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      alignLabelWithHint: true,
-                      labelText: 'Note (optional)',
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  if (state == SaveState.failed)
-                    Text(
-                      'Could not save on this device. Please try again.',
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(56),
-                    ),
-                    onPressed: busy
-                        ? null
-                        : () {
-                            FocusScope.of(context).unfocus();
-                            if (form.currentState!.validate()) {
-                              context.read<VisitFormCubit>().submit(
-                                shop.text,
-                                outcome!,
-                                note.text,
-                              );
-                            }
-                          },
-                    icon: busy
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.check),
-                    label: Text(busy ? 'Saving…' : 'Save visit'),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

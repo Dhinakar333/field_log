@@ -10,16 +10,20 @@ import '../visit.dart';
 class VisitsState {
   const VisitsState({
     this.visits,
+    this.date,
     this.connected,
     this.mode = DemoMode.normal,
     this.waiting = 0,
-    this.failed = 0,
+    this.failures = const [],
     this.storageError = false,
   });
   final List<Visit>? visits;
+  final DateTime? date;
   final bool? connected;
   final DemoMode mode;
-  final int waiting, failed;
+  final int waiting;
+  final List<Visit> failures;
+  int get failed => failures.length;
   final bool storageError;
   bool get offline => connected == false || mode == DemoMode.offline;
 }
@@ -28,7 +32,7 @@ class VisitsCubit extends Cubit<VisitsState> {
   VisitsCubit(this.repo, this.remote) : super(const VisitsState()) {
     sync = SyncService(
       repo,
-      available: () => remote.available,
+      available: () => !_checkingNetwork && remote.available,
       onStorageError: _error,
     );
     _changes = repo.changes.listen((_) => refresh());
@@ -45,9 +49,11 @@ class VisitsCubit extends Cubit<VisitsState> {
   late final StreamSubscription<List<ConnectivityResult>> _network;
   Timer? _midnight;
   int _revision = 0, _networkRevision = 0;
-  bool _closing = false;
+  bool _closing = false, _checkingNetwork = true;
 
   Future<void> resume() async {
+    if (_closing) return;
+    _checkingNetwork = true;
     _midnight?.cancel();
     final now = repo.now();
     _midnight = Timer(dayBounds(now).$2.difference(now), resume);
@@ -67,6 +73,7 @@ class VisitsCubit extends Cubit<VisitsState> {
   void _setNetwork(List<ConnectivityResult>? result) {
     if (_closing) return;
     _networkRevision++;
+    _checkingNetwork = false;
     remote.connected = result?.any((c) => c != ConnectivityResult.none);
     trigger();
   }
@@ -76,21 +83,24 @@ class VisitsCubit extends Cubit<VisitsState> {
     trigger();
   }
 
-  void trigger({String? id, bool all = false}) {
+  void trigger({Iterable<Visit> retry = const []}) {
+    if (_closing) return;
     unawaited(refresh());
-    unawaited(sync.request(forceAll: all, id: id));
+    unawaited(sync.request(retry: retry));
   }
 
   void _error() {
     if (!_closing) {
+      _revision++;
       emit(
         VisitsState(
           visits: state.visits,
+          date: state.date,
           connected: remote.connected,
           mode: remote.mode,
           storageError: true,
           waiting: state.waiting,
-          failed: state.failed,
+          failures: state.failures,
         ),
       );
     }
@@ -99,16 +109,19 @@ class VisitsCubit extends Cubit<VisitsState> {
   Future<void> refresh() async {
     final token = ++_revision;
     try {
-      final visits = await repo.today();
-      final queue = await repo.queue();
+      final snapshot = await repo.snapshot();
+      final queue = snapshot.queue;
       if (!_closing && token == _revision) {
         emit(
           VisitsState(
-            visits: visits,
+            visits: snapshot.today,
+            date: snapshot.date,
             connected: remote.connected,
             mode: remote.mode,
             waiting: queue.length,
-            failed: queue.where((v) => v.status == SyncStatus.failed).length,
+            failures: queue
+                .where((v) => v.status == SyncStatus.failed)
+                .toList(),
           ),
         );
       }

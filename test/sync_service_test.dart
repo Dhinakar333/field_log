@@ -72,7 +72,7 @@ void main() {
     () async {
       await sync.request();
       remote.fail = false;
-      await sync.request(id: 'a');
+      await sync.request(retry: [getRow()]);
       expect(remote.calls, ['a', 'a']);
       expect(getRow().status, SyncStatus.synced);
       expect(getRow().syncedAt, start);
@@ -93,12 +93,32 @@ void main() {
       );
       expect(getRow().syncedAt, isNull);
       await repo.save('Second', Outcome.order, '');
-      final again = sync.request(forceAll: true);
+      final again = sync.request(retry: store.rows.values);
       expect(sync.request(), same(run));
       remote.gate!.complete();
       await Future.wait([run, again]);
       expect(remote.calls, [...store.rows.keys]);
       expect(await repo.queue(), isEmpty);
+    },
+  );
+
+  test(
+    'manual requests during an upload cannot retry its subsequent failure',
+    () async {
+      await sync.request();
+      final failed = getRow();
+      remote.calls.clear();
+      remote.gate = Completer<void>();
+      final run = sync.request(retry: [failed]);
+      await repo.changes.firstWhere(
+        (_) => getRow().status == SyncStatus.syncing,
+      );
+      sync.request(retry: [failed]);
+      sync.request(retry: store.rows.values);
+      remote.gate!.complete();
+      await run;
+      expect(remote.calls, ['a']);
+      expect(getRow().attempts, 2);
     },
   );
 
@@ -278,7 +298,7 @@ void main() {
       fake.mode = DemoMode.normal;
       await worker.request();
       expect(getRow().status, SyncStatus.failed);
-      await worker.request(forceAll: true);
+      await worker.request(retry: store.rows.values);
       expect(receipts, {'a'});
       expect(getRow().status, SyncStatus.synced);
       await worker.dispose();

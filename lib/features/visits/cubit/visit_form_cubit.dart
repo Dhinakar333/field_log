@@ -23,6 +23,7 @@ class VisitFormCubit extends Cubit<SaveState> {
       if (!isClosed) emit(SaveState.failed);
       return;
     }
+    if (isClosed) return;
     onSaved();
     if (!isClosed) emit(SaveState.saved);
   }

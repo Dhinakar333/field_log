@@ -5,7 +5,7 @@ import '../visit.dart';
 
 abstract interface class VisitStore {
   Future<void> insert(Visit visit);
-  Future<List<Visit>> today(DateTime now);
+  Future<List<Visit>> screenRows(DateTime now);
   Future<List<Visit>> outstanding();
   Future<void> update(Visit visit);
   Future<void> recover();
@@ -94,9 +94,10 @@ class SqliteVisitStore implements VisitStore {
   }
 
   @override
-  Future<List<Visit>> today(DateTime now) {
+  Future<List<Visit>> screenRows(DateTime now) {
     final (start, end) = dayBounds(now);
-    return _read('created >= ? AND created < ?', [
+    // One SQLite snapshot keeps today's cards and the all-day queue consistent.
+    return _read("(created >= ? AND created < ?) OR status != 'synced'", [
       start.millisecondsSinceEpoch,
       end.millisecondsSinceEpoch,
     ], 'created DESC, rowid DESC');
@@ -104,7 +105,7 @@ class SqliteVisitStore implements VisitStore {
 
   @override
   Future<List<Visit>> outstanding() =>
-      _read("status != 'synced'", [], 'created ASC');
+      _read("status != 'synced'", [], 'created ASC, rowid ASC');
 
   Future<List<Visit>> _read(
     String where,
