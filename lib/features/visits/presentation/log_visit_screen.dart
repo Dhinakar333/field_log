@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../cubit/visit_form_cubit.dart';
+import '../bloc/visit_form/visit_form_bloc.dart';
 import '../visit.dart';
 
 class LogVisitScreen extends StatefulWidget {
@@ -51,12 +51,14 @@ class _LogVisitScreenState extends State<LogVisitScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => BlocConsumer<VisitFormCubit, SaveState>(
+  Widget build(
+    BuildContext context,
+  ) => BlocConsumer<VisitFormBloc, VisitFormState>(
     listener: (context, state) {
-      if (state == SaveState.saved) Navigator.pop(context, true);
+      if (state == VisitFormState.saved) Navigator.pop(context, true);
     },
     builder: (context, state) {
-      final busy = state == SaveState.saving;
+      final busy = state == VisitFormState.saving;
       final theme = Theme.of(context);
       return PopScope(
         canPop: !busy && !dirty,
@@ -152,7 +154,7 @@ class _LogVisitScreenState extends State<LogVisitScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
-                    if (state == SaveState.failed)
+                    if (state == VisitFormState.failed)
                       Text(
                         'Could not save on this device. Please try again.',
                         style: TextStyle(color: theme.colorScheme.error),
@@ -170,10 +172,12 @@ class _LogVisitScreenState extends State<LogVisitScreen> {
                               if (invalid.isNotEmpty) {
                                 Scrollable.ensureVisible(invalid.first.context);
                               } else {
-                                context.read<VisitFormCubit>().submit(
-                                  shop.text,
-                                  outcome!,
-                                  note.text,
+                                context.read<VisitFormBloc>().add(
+                                  VisitSubmitted(
+                                    shop.text,
+                                    outcome!,
+                                    note.text,
+                                  ),
                                 );
                               }
                             },

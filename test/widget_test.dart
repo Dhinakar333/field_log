@@ -1,4 +1,6 @@
-import 'package:field_log/features/visits/cubit/visit_form_cubit.dart';
+import 'dart:async';
+
+import 'package:field_log/features/visits/bloc/visit_form/visit_form_bloc.dart';
 import 'package:field_log/features/visits/data/repository.dart';
 import 'package:field_log/features/visits/presentation/log_visit_screen.dart';
 import 'package:field_log/features/visits/visit.dart';
@@ -7,6 +9,15 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'memory_store.dart';
+
+class _DelayedInsertStore extends MemoryStore {
+  final release = Completer<void>();
+  @override
+  Future<void> insert(Visit visit) async {
+    await release.future;
+    await super.insert(visit);
+  }
+}
 
 void main() {
   testWidgets(
@@ -23,7 +34,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: BlocProvider(
-            create: (_) => VisitFormCubit(repo, () => fail('Unexpected save')),
+            create: (_) => VisitFormBloc(repo, () => fail('Unexpected save')),
             child: const LogVisitScreen(),
           ),
         ),
@@ -44,14 +55,19 @@ void main() {
   );
 
   test('closing the change stream during insert cannot turn a commit into a failure', () async {
-    final store = MemoryStore();
+    final store = _DelayedInsertStore();
     final repo = VisitRepository(store, (_) async => fail('Unexpected upload'));
-    final form = VisitFormCubit(repo, () {});
-    final saving = form.submit('Test', Outcome.order, '');
+    final form = VisitFormBloc(repo, () {});
+    final saving = form.stream.firstWhere(
+      (s) => s == VisitFormState.saved || s == VisitFormState.failed,
+    );
+    form.add(const VisitSubmitted('Test', Outcome.order, ''));
+    await form.stream.firstWhere((s) => s == VisitFormState.saving);
     await repo.close();
+    store.release.complete();
     await saving;
     expect(store.rows.length, 1);
-    expect(form.state, SaveState.saved);
+    expect(form.state, VisitFormState.saved);
     await form.close();
   });
 
@@ -69,7 +85,7 @@ void main() {
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<bool>(
                   builder: (_) => BlocProvider(
-                    create: (_) => VisitFormCubit(repo, () {}),
+                    create: (_) => VisitFormBloc(repo, () {}),
                     child: const LogVisitScreen(),
                   ),
                 ),
@@ -109,7 +125,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: BlocProvider(
-            create: (_) => VisitFormCubit(repo, () => fail('Unexpected save')),
+            create: (_) => VisitFormBloc(repo, () => fail('Unexpected save')),
             child: const LogVisitScreen(),
           ),
         ),
@@ -142,13 +158,18 @@ void main() {
     final store = MemoryStore();
     final repo = VisitRepository(store, (_) async => fail('Unexpected upload'));
     var triggers = 0;
-    final form = VisitFormCubit(repo, () => triggers++);
-    await Future.wait(
-      List.generate(5, (_) => form.submit(' Market ', Outcome.closed, '')),
+    final form = VisitFormBloc(repo, () => triggers++);
+    final saved = expectLater(
+      form.stream,
+      emitsInOrder([VisitFormState.saving, VisitFormState.saved]),
     );
+    for (var i = 0; i < 5; i++) {
+      form.add(const VisitSubmitted(' Market ', Outcome.closed, ''));
+    }
+    await saved;
     expect(store.rows.values.single.shop, 'Market');
     expect(triggers, 1);
-    expect(form.state, SaveState.saved);
+    expect(form.state, VisitFormState.saved);
     await form.close();
     await repo.close();
   });

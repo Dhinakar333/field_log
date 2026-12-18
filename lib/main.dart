@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'core/theme.dart';
-import 'features/visits/cubit/visits_cubit.dart';
+import 'features/visits/bloc/visits/visits_bloc.dart';
 import 'features/visits/data/repository.dart';
 import 'features/visits/data/visit_store.dart';
 import 'features/visits/presentation/visits_screen.dart';
@@ -51,7 +51,7 @@ class _FieldLogState extends State<FieldLog> {
         return BlocProvider(
           create: (_) {
             final remote = FakeRemote(snapshot.requireData.acceptOnce);
-            return VisitsCubit(
+            return VisitsBloc(
               VisitRepository(snapshot.requireData, remote.send),
               remote,
             );

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../cubit/visits_cubit.dart';
-import '../cubit/visit_form_cubit.dart';
+import '../bloc/visits/visits_bloc.dart';
+import '../bloc/visit_form/visit_form_bloc.dart';
 import '../data/repository.dart';
 import '../visit.dart';
 import 'log_visit_screen.dart';
@@ -22,7 +22,7 @@ class _VisitsScreenState extends State<VisitsScreen> {
   void initState() {
     super.initState();
     lifecycle = AppLifecycleListener(
-      onResume: context.read<VisitsCubit>().resume,
+      onResume: () => context.read<VisitsBloc>().add(const VisitsResumed()),
     );
   }
 
@@ -34,12 +34,15 @@ class _VisitsScreenState extends State<VisitsScreen> {
   }
 
   Future<void> _log() async {
-    final cubit = context.read<VisitsCubit>();
+    final bloc = context.read<VisitsBloc>();
     final saved = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => BlocProvider(
-          create: (_) => VisitFormCubit(cubit.repo, cubit.trigger),
+          create: (_) => VisitFormBloc(
+            bloc.repo,
+            () => bloc.add(const VisitsSyncRequested()),
+          ),
           child: const LogVisitScreen(),
         ),
       ),
@@ -53,12 +56,12 @@ class _VisitsScreenState extends State<VisitsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => BlocBuilder<VisitsCubit, VisitsState>(
+  Widget build(BuildContext context) => BlocBuilder<VisitsBloc, VisitsState>(
     builder: (context, state) {
       final theme = Theme.of(context);
       final c = theme.colorScheme;
       final visits = state.visits;
-      final cubit = context.read<VisitsCubit>();
+      final bloc = context.read<VisitsBloc>();
       final connected = state.connected;
       return Scaffold(
         appBar: AppBar(
@@ -91,7 +94,7 @@ class _VisitsScreenState extends State<VisitsScreen> {
             PopupMenuButton<DemoMode>(
               tooltip: 'Sync demo controls',
               initialValue: state.mode,
-              onSelected: cubit.demo,
+              onSelected: (mode) => bloc.add(DemoModeChanged(mode)),
               itemBuilder: (_) => [
                 for (final mode in DemoMode.values)
                   CheckedPopupMenuItem(
@@ -114,7 +117,8 @@ class _VisitsScreenState extends State<VisitsScreen> {
               ? Center(
                   child: state.storageError
                       ? FilledButton(
-                          onPressed: cubit.trigger,
+                          onPressed: () =>
+                              bloc.add(const VisitsSyncRequested()),
                           child: const Text('Unable to load visits. Retry'),
                         )
                       : const CircularProgressIndicator(),
@@ -178,7 +182,9 @@ class _VisitsScreenState extends State<VisitsScreen> {
                           visit,
                           retry: state.offline
                               ? null
-                              : () => cubit.trigger(retry: [visit]),
+                              : () => bloc.add(
+                                  VisitsSyncRequested(retry: [visit]),
+                                ),
                         ),
                       ),
                   ],
@@ -300,8 +306,9 @@ class _Banner extends StatelessWidget {
           ),
           if (state.storageError || (!state.offline && count > 0))
             TextButton(
-              onPressed: () =>
-                  context.read<VisitsCubit>().trigger(retry: state.failures),
+              onPressed: () => context.read<VisitsBloc>().add(
+                VisitsSyncRequested(retry: state.failures),
+              ),
               child: Text(
                 state.storageError
                     ? 'Retry'

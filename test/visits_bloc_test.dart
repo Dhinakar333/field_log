@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:field_log/features/visits/cubit/visits_cubit.dart';
+import 'package:field_log/features/visits/bloc/visits/visits_bloc.dart';
 import 'package:field_log/features/visits/data/repository.dart';
 import 'package:field_log/features/visits/visit.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +31,49 @@ void main() {
 
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'demo events and a manual retry sync a saved visit exactly once',
+    () async {
+      const channel = MethodChannel('dev.fluttercommunity.plus/connectivity');
+      const events = MethodChannel(
+        'dev.fluttercommunity.plus/connectivity_status',
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => ['wifi']);
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        messenger.setMockMethodCallHandler(events, null);
+      });
+      final uploads = <String>[];
+      final remote = FakeRemote((id) async {
+        uploads.add(id);
+      }, latency: Duration.zero);
+      final repo = VisitRepository(
+        MemoryStore(),
+        remote.send,
+        clock: () => DateTime.utc(2026, 12, 18),
+      );
+      final bloc = VisitsBloc(repo, remote);
+      addTearDown(bloc.close);
+      Future<VisitsState> waitFor(bool Function(VisitsState) match) =>
+          bloc.stream.firstWhere(match).timeout(const Duration(seconds: 2));
+      bloc.add(const DemoModeChanged(DemoMode.offline));
+      await waitFor((s) => s.mode == DemoMode.offline && s.connected == true);
+      await repo.save('Example', Outcome.closed, '');
+      bloc.add(const VisitsSyncRequested());
+      await waitFor((s) => s.waiting == 1);
+      expect(uploads, isEmpty);
+      bloc.add(const DemoModeChanged(DemoMode.failNext));
+      final failed = await waitFor((s) => s.failed == 1);
+      expect(uploads, isEmpty);
+      bloc.add(VisitsSyncRequested(retry: failed.failures));
+      await waitFor((s) => s.waiting == 0);
+      expect(uploads, [failed.failures.single.id]);
+    },
+  );
+
+  test(
     'offline startup holds uploads, resume syncs once, close cancels listener',
     () async {
       const channel = MethodChannel('dev.fluttercommunity.plus/connectivity');
@@ -59,26 +102,26 @@ void main() {
         uploads.add(id);
       }, latency: Duration.zero);
       final repo = VisitRepository(MemoryStore(), remote.send);
-      final cubit = VisitsCubit(repo, remote);
+      final bloc = VisitsBloc(repo, remote);
       await repo.save('Counter', Outcome.closed, '');
-      cubit.trigger();
+      bloc.add(const VisitsSyncRequested());
       await Future<void>.delayed(Duration.zero);
       expect(uploads, isEmpty);
       check.complete(['none']);
       await Future<void>.delayed(Duration.zero);
-      expect(cubit.state.connected, isFalse);
-      expect(cubit.state.waiting, 1);
-      expect(cubit.state.visits!.single.status, SyncStatus.pending);
-      final synced = cubit.stream.firstWhere(
+      expect(bloc.state.connected, isFalse);
+      expect(bloc.state.waiting, 1);
+      expect(bloc.state.visits!.single.status, SyncStatus.pending);
+      final synced = bloc.stream.firstWhere(
         (state) => state.visits?.single.status == SyncStatus.synced,
       );
-      await cubit.resume();
+      bloc.add(const VisitsResumed());
       await synced.timeout(const Duration(seconds: 2));
       expect(uploads, hasLength(1));
-      expect(cubit.state.waiting, 0);
-      expect(cubit.state.visits!.single.status, SyncStatus.synced);
-      await cubit.close();
-      await cubit.resume();
+      expect(bloc.state.waiting, 0);
+      expect(bloc.state.visits!.single.status, SyncStatus.synced);
+      await bloc.close();
+      expect(bloc.isClosed, isTrue);
       expect(eventsSeen, ['listen', 'cancel']);
       expect(checks, 2);
     },

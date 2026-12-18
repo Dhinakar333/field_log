@@ -31,15 +31,15 @@ Flutter resolves packages automatically. No credentials, API keys or backend are
 
 ```mermaid
 flowchart LR
-  Form[VisitFormCubit] --> Repo[VisitRepository]
+  Form[VisitFormBloc] --> Repo[VisitRepository]
   Repo --> DB[(SQLite)]
-  Repo -->|change notifications| List[VisitsCubit]
+  Repo -->|change notifications| List[VisitsBloc]
   List -->|startup, resume, network, save, retry| Sync[SyncService]
   Sync -->|read queue and update status| Repo
   Repo -->|UUID key| Remote[FakeRemote]
 ```
 
-- The two Cubits separate form submission from list and connectivity state. Constructor injection keeps the store, endpoint and clock replaceable. A failed write keeps the draft open. A submission guard handles repeated taps.
+- The two event-driven BLoCs separate form submission from list and connectivity state. Each has dedicated event, state and bloc files in `lib/features/visits/bloc/`. Constructor injection keeps the store, endpoint and clock replaceable. A failed write keeps the draft open. A submission guard handles repeated taps.
 - SQLite is the source of truth. UTC epoch milliseconds are queried between consecutive local midnights. The cards, date and status banner use one SQLite read. The summary covers today. The sync queue and banner include every date, so older visits remain eligible.
 - One worker processes outstanding rows sequentially. Concurrent requests trigger another pass. It marks a row syncing, waits up to ten seconds for acknowledgement and records success or persists the error, failure count and next retry time. Other rows can proceed. Interrupted uploads return to pending on startup.
 - Delays grow from 2 to 4, 8, 16, 32 and then 60 seconds. A timer wakes for the earliest due row. Connectivity is a hint. An available interface can still lead to a failed request. Manual retry bypasses the deadline only for the failed attempts visible when tapped. Retries run while the app is active and resume on reopening. There is no OS-managed background worker.
@@ -53,7 +53,7 @@ flutter analyze
 flutter test
 ```
 
-Checked with Flutter 3.47.4 stable and Dart 3.13.3 on macOS. Formatting completed, analysis reported no issues and all 21 tests passed. Tests exercise the production sync service with an in-memory store, including controlled-time backoff, interrupted uploads and overlapping retries. They also cover validation on short screens, failed writes, duplicate taps, draft navigation, local-day boundaries and the list Cubit with mocked connectivity channels. The automated suite does not open a real SQLite database. Database checks below used the Android emulator.
+Checked with Flutter 3.47.4 stable and Dart 3.13.3 on macOS. Formatting completed, analysis reported no issues and all 22 tests passed. Tests exercise the production sync service with an in-memory store, including controlled-time backoff, interrupted uploads and overlapping retries. They also cover validation on short screens, failed writes, duplicate taps, draft navigation, local-day boundaries and the list BLoC with mocked connectivity channels. The automated suite does not open a real SQLite database. Database checks below used the Android emulator.
 
 On the audited Android build, airplane mode with Wi-Fi disabled left the eighth visit pending through a force-stop and offline relaunch. SQLite showed eight visits and seven receipts both times. Reconnecting automatically synced the same ID, leaving eight visits and eight distinct receipts. SQLite integrity checks returned `ok` at all three stages.
 
