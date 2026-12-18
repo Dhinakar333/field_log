@@ -5,7 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../visit.dart';
 import 'visit_store.dart';
 
-enum DemoMode { normal, offline, failNext }
+enum DemoMode { normal, offline, failNext, unreachable, loseAck }
 
 class FakeRemote {
   final Future<void> Function(String) acceptOnce;
@@ -20,12 +20,21 @@ class FakeRemote {
 
   Future<void> send(Visit visit) async {
     await Future<void>.delayed(latency);
-    if (!available) throw Exception('Service unreachable');
+    if (!available || mode == DemoMode.unreachable) {
+      throw Exception('Service unreachable');
+    }
     if (mode == DemoMode.failNext) {
       mode = DemoMode.normal;
       throw Exception('Temporary service failure');
     }
+    final loseAck = mode == DemoMode.loseAck;
     await acceptOnce(visit.id);
+    if (loseAck) {
+      // Leave a visible window to force-stop between the two commits.
+      await Future<void>.delayed(const Duration(seconds: 6));
+      if (mode == DemoMode.loseAck) mode = DemoMode.normal;
+      throw TimeoutException('Acknowledgement lost');
+    }
   }
 }
 

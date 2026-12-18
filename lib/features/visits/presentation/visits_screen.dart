@@ -97,6 +97,8 @@ class _VisitsScreenState extends State<VisitsScreen> {
                       DemoMode.normal => 'Normal',
                       DemoMode.offline => 'Simulate offline',
                       DemoMode.failNext => 'Fail next sync',
+                      DemoMode.unreachable => 'Server unreachable',
+                      DemoMode.loseAck => 'Lose next acknowledgement',
                     }),
                   ),
               ],
@@ -243,6 +245,16 @@ class _Banner extends StatelessWidget {
       VisitsState(connected: false) => (
         Icons.cloud_off,
         'Offline · You can still log visits.',
+      ),
+      VisitsState(mode: DemoMode.unreachable) => (
+        Icons.cloud_off,
+        state.failed > 0
+            ? 'Demo · Server unreachable. Saved locally.'
+            : 'Demo · Server unreachable',
+      ),
+      VisitsState(mode: DemoMode.loseAck) => (
+        Icons.science_outlined,
+        'Demo · Next upload will lose its acknowledgement',
       ),
       VisitsState(mode: DemoMode.failNext) => (
         Icons.science_outlined,

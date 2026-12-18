@@ -256,6 +256,71 @@ void main() {
     });
   });
 
+  test(
+    'Wi-Fi cannot prove reachability and recovery respects the retry deadline',
+    () async {
+      final receipts = <String>{};
+      final fake =
+          FakeRemote((id) async {
+              receipts.add(id);
+            }, latency: Duration.zero)
+            ..connected = true
+            ..mode = DemoMode.unreachable;
+      final demo = VisitRepository(store, fake.send, clock: () => start);
+      final worker = SyncService(
+        demo,
+        available: () => fake.available,
+        onStorageError: () => fail('Storage error'),
+      );
+      await worker.request();
+      expect(getRow().status, SyncStatus.failed);
+      expect(receipts, isEmpty);
+      fake.mode = DemoMode.normal;
+      await worker.request();
+      expect(getRow().status, SyncStatus.failed);
+      await worker.request(forceAll: true);
+      expect(receipts, {'a'});
+      expect(getRow().status, SyncStatus.synced);
+      await worker.dispose();
+      await demo.close();
+    },
+  );
+
+  test(
+    'lost acknowledgement demo accepts before failure and retries safely',
+    () {
+      fakeAsync((time) {
+        final receipts = <String>{};
+        final fake = FakeRemote((id) async {
+          receipts.add(id);
+        }, latency: Duration.zero)..mode = DemoMode.loseAck;
+        final demo = VisitRepository(
+          store,
+          fake.send,
+          clock: () => start.add(time.elapsed),
+        );
+        final worker = SyncService(
+          demo,
+          available: () => fake.available,
+          onStorageError: () => fail('Storage error'),
+        );
+        worker.request();
+        time.elapse(const Duration(seconds: 3));
+        expect(receipts, {'a'});
+        expect(getRow().status, SyncStatus.syncing);
+        time.elapse(const Duration(seconds: 3));
+        expect(getRow().status, SyncStatus.failed);
+        expect(fake.mode, DemoMode.normal);
+        time.elapse(const Duration(seconds: 2));
+        expect(getRow().status, SyncStatus.synced);
+        expect(receipts, {'a'});
+        worker.dispose();
+        demo.close();
+        time.flushMicrotasks();
+      });
+    },
+  );
+
   test('local day uses adjacent calendar midnights', () {
     final (start, end) = dayBounds(DateTime(2026, 12, 31, 23, 59).toUtc());
     expect(start, DateTime(2026, 12, 31));
